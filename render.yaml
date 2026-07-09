@@ -1,0 +1,12 @@
+# Render.com Blueprint — free web service running the Docker image.
+# Deploy: push this repo to GitHub, then on Render click
+# "New +" -> "Blueprint" and point it at the repo. Render reads this file.
+services:
+  - type: web
+    name: gtract-ag-scanner
+    runtime: docker
+    plan: free                 # 750 free instance-hours/month, no credit card
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true           # redeploy on every git push
+    # Render injects $PORT at runtime; the Dockerfile CMD already honors it.

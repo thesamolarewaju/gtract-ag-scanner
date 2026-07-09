@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G-tract-AG scanner</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --panel:#ffffff; --ink:#1c2430; --muted:#6b7685;
+    --line:#e2e6ec; --accent:#1f4e79; --repag:#c1272d; --strong:#2e7d32;
+    --weak:#b8860b; --unlikely:#8a8a8a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45}
+  header{background:var(--accent);color:#fff;padding:18px 26px}
+  header h1{margin:0;font-size:19px;font-weight:600}
+  header p{margin:4px 0 0;font-size:12.5px;opacity:.85}
+  main{max-width:1150px;margin:0 auto;padding:22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;
+        padding:18px 20px;margin-bottom:18px}
+  .row{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end}
+  .fld{display:flex;flex-direction:column;gap:5px}
+  label{font-size:12px;color:var(--muted);font-weight:600}
+  textarea,input,select{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+        font-size:13px;border:1px solid var(--line);border-radius:6px;padding:8px 9px;background:#fff;color:var(--ink)}
+  textarea{width:100%;min-height:90px;resize:vertical}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .seg button{border:none;background:#fff;padding:8px 15px;cursor:pointer;font-size:13px;color:var(--muted)}
+  .seg button.active{background:var(--accent);color:#fff}
+  button.go{background:var(--accent);color:#fff;border:none;border-radius:6px;
+        padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}
+  button.go:hover{background:#163a5c}
+  button.link{background:none;border:none;color:var(--accent);cursor:pointer;font-size:12.5px;text-decoration:underline;padding:0}
+  .hint{font-size:11.5px;color:var(--muted)}
+  #genes{margin:2px 0 8px}
+  #genes .genecard{display:inline-block;background:#f5f7fb;border:1px solid #dde3ee;
+    border-radius:8px;padding:7px 12px;margin:4px 8px 0 0;font-size:13px}
+  #genes .genecard .gname{font-weight:700;color:var(--accent)}
+  #genes .genecard .gmeta{color:var(--muted);font-size:11.5px}
+  #genes .genecard a{color:var(--accent);text-decoration:none;font-size:12px}
+  #genes .genecard a:hover{text-decoration:underline}
+  #genes .nogene{color:var(--muted);font-size:12.5px;font-style:italic}
+  #summary{display:flex;gap:26px;flex-wrap:wrap;margin:2px 0 4px}
+  #summary .stat{font-size:13px}
+  #summary .stat b{font-size:20px;display:block;color:var(--accent)}
+  table{border-collapse:collapse;width:100%;font-size:12.5px}
+  th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{color:var(--muted);font-weight:600;cursor:pointer;user-select:none;position:sticky;top:0;background:#fff}
+  th:hover{color:var(--ink)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .frame span.ag{color:var(--repag);font-weight:700}
+  .frame span.gt{background:#ffe9a8;border-radius:2px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:11px;font-size:11px;font-weight:600;color:#fff}
+  .b-strong{background:var(--strong)} .b-repag{background:var(--repag)}
+  .b-weak{background:var(--weak)} .b-unlikely{background:var(--unlikely)}
+  .b-canrep{background:#6a1b9a}
+  .tablewrap{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:7px}
+  .err{color:var(--repag);font-size:13px;margin-top:8px}
+  .legend{font-size:11.5px;color:var(--muted);margin-top:9px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+  .spin{display:none;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>G-tract-AG scanner</h1>
+  <p>Find AG acceptors, score the 23-nt MaxEntScan frame + RNAfold &Delta;G, and flag G-tract (REPAG) sites.</p>
+</header>
+<main>
+  <div class="card">
+    <div class="row" style="margin-bottom:14px">
+      <div class="fld">
+        <label>Input type</label>
+        <div class="seg" id="seg">
+          <button data-t="sequence" class="active">Sequence</button>
+          <button data-t="region">Genomic region</button>
+        </div>
+      </div>
+      <div class="fld" id="strandfld" style="display:none">
+        <label>Strand</label>
+        <select id="strand"><option value="+">+ (forward)</option><option value="-">&minus; (reverse)</option></select>
+      </div>
+      <div class="fld">
+        <label>MaxEnt threshold: <span id="thval">3.0</span></label>
+        <input type="range" id="thresh" min="-5" max="12" step="0.5" value="3" style="width:170px">
+      </div>
+      <div class="fld">
+        <label>Min G-run</label>
+        <input type="number" id="minrun" value="3" min="1" max="12" style="width:70px">
+      </div>
+    </div>
+
+    <div id="seqbox" class="fld">
+      <label>Nucleotide sequence (DNA or RNA; whitespace ignored)</label>
+      <textarea id="seq" placeholder="Paste sequence, e.g. ...ACAGGGCACTTCCTCTTGGGTGGGGGAGTGCAGACT"></textarea>
+    </div>
+    <div id="regbox" class="fld" style="display:none">
+      <label>Genomic region (GRCh38)</label>
+      <input id="region" style="width:340px" placeholder="chr14:22928126-22928211">
+      <span class="hint">Ensembl REST is queried for the reference sequence. Span capped at 50 kb.</span>
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      <button class="go" id="scan">Scan</button>
+      <button class="link" id="ex">Load PRMT5 example</button>
+      <span class="spin" id="spin">scanning&hellip;</span>
+    </div>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="card" id="resultcard" style="display:none">
+    <div id="genes"></div>
+    <div id="summary"></div>
+    <div class="legend">
+      <span><b>Verdict tiers:</b></span>
+      <span><span class="badge b-strong">canonical-strong</span></span>
+      <span><span class="badge b-canrep">canonical + G-tract</span></span>
+      <span><span class="badge b-repag">REPAG-candidate</span></span>
+      <span><span class="badge b-weak">weak / uncertain</span></span>
+      <span><span class="badge b-unlikely">unlikely</span></span>
+      <span style="margin-left:8px">frame: <span class="mono frame"><span class="ag">AG</span></span> acceptor, <span class="mono frame"><span class="gt">G-tract</span></span> highlighted</span>
+    </div>
+    <div class="tablewrap" style="margin-top:12px">
+      <table id="tbl"><thead></thead><tbody></tbody></table>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+let itype = "sequence", lastHits = [], sortKey = null, sortDir = 1;
+
+$("#seg").addEventListener("click", e => {
+  if(e.target.tagName!=="BUTTON") return;
+  itype = e.target.dataset.t;
+  [...$("#seg").children].forEach(b=>b.classList.toggle("active", b===e.target));
+  $("#seqbox").style.display = itype==="sequence"?"":"none";
+  $("#regbox").style.display = itype==="region"?"":"none";
+  $("#strandfld").style.display = itype==="region"?"":"none";
+});
+$("#thresh").addEventListener("input", e=> $("#thval").textContent = (+e.target.value).toFixed(1));
+
+function tierClass(t){
+  if(t.includes("canonical + G-tract")) return "b-canrep";
+  if(t.includes("canonical-strong")) return "b-strong";
+  if(t.includes("REPAG-candidate")) return "b-repag";
+  if(t.includes("weak")) return "b-weak";
+  return "b-unlikely";
+}
+function tierShort(t){ return t.replace("spliceable: ",""); }
+
+function fmtFrame(fr, p5, p3){
+  // AG at indices 18-19; G-tract window frame[5:18]; highlight run by 5'/3' pos
+  let out="";
+  for(let i=0;i<fr.length;i++){
+    let cls="";
+    if(i===18||i===19) cls="ag";
+    else if(p5!==null && p3!==null){
+      // frame index -> position: intron idx<20 -> idx-20 ; here run within 5..17
+      let pos = i<20 ? i-20 : i-19;
+      if(pos<=p3 && pos>=p5 && i>=5 && i<18) cls="gt";
+    }
+    out += cls ? `<span class="${cls}">${fr[i]}</span>` : fr[i];
+  }
+  return `<span class="mono frame">${out}</span>`;
+}
+
+const COLS = [
+  ["pos","position"], ["frame_23nt","23-nt frame"], ["maxentscan_score3","MaxEnt"],
+  ["rnafold_dG_kcalmol","ΔG"], ["gtract_len","G-run"], ["gtract_span","G-tract pos"],
+  ["is_REPAG","REPAG"], ["spliceability","verdict"]
+];
+
+function render(){
+  const th = $("#tbl thead"), tb = $("#tbl tbody");
+  th.innerHTML = "<tr>"+COLS.map(c=>`<th data-k="${c[0]}">${c[1]}</th>`).join("")+"</tr>";
+  th.querySelectorAll("th").forEach(h=>h.onclick=()=>{
+    const k=h.dataset.k; sortDir = (sortKey===k)? -sortDir : 1; sortKey=k; sortHits(); render();
+  });
+  tb.innerHTML = lastHits.map(h=>{
+    const pos = h.genomic_pos!==null ? h.genomic_pos : h.seq_index;
+    const span = h.gtract_5p_pos!==null ? `${h.gtract_5p_pos}..${h.gtract_3p_pos}` : "—";
+    return `<tr>
+      <td class="mono">${pos}</td>
+      <td>${fmtFrame(h.frame_23nt, h.gtract_5p_pos, h.gtract_3p_pos)}</td>
+      <td class="mono">${h.maxentscan_score3.toFixed(2)}</td>
+      <td class="mono">${h.rnafold_dG_kcalmol.toFixed(2)}</td>
+      <td class="mono" style="text-align:center">${h.gtract_len||"—"}</td>
+      <td class="mono">${span}</td>
+      <td style="text-align:center">${h.is_REPAG?"✓":""}</td>
+      <td><span class="badge ${tierClass(h.spliceability)}">${tierShort(h.spliceability)}</span></td>
+    </tr>`;
+  }).join("");
+}
+function sortHits(){
+  if(!sortKey) return;
+  lastHits.sort((a,b)=>{
+    let va,vb;
+    if(sortKey==="pos"){ va=a.genomic_pos??a.seq_index; vb=b.genomic_pos??b.seq_index; }
+    else if(sortKey==="gtract_span"){ va=a.gtract_5p_pos??99; vb=b.gtract_5p_pos??99; }
+    else { va=a[sortKey]; vb=b[sortKey]; }
+    if(typeof va==="string") return va.localeCompare(vb)*sortDir;
+    return (va-vb)*sortDir;
+  });
+}
+
+function esc(s){return (s==null?"":String(s)).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function renderGenes(meta){
+  const el=$("#genes");
+  if(!meta || meta.input_type!=="region"){ el.innerHTML=""; return; }
+  const loc=`${meta.chrom}:${meta.start.toLocaleString()}-${meta.end.toLocaleString()} (${meta.strand})`;
+  const genes=meta.genes||[];
+  if(!genes.length){
+    el.innerHTML=`<div class="nogene">Scanned ${esc(loc)} — no annotated gene overlaps this region in Ensembl.</div>`;
+    return;
+  }
+  el.innerHTML = `<div style="font-size:12px;color:var(--muted);margin-bottom:2px">Region ${esc(loc)} overlaps:</div>` +
+    genes.map(g=>`<div class="genecard">
+      <span class="gname">${esc(g.name)}</span>
+      <span class="gmeta"> · ${esc(g.biotype||"")} · ${esc(g.strand)} strand</span><br>
+      ${g.description?`<span class="gmeta">${esc(g.description)}</span><br>`:""}
+      <a href="${esc(g.ensembl_url)}" target="_blank" rel="noopener">${esc(g.gene_id)} — Ensembl ↗</a>
+    </div>`).join("");
+}
+async function doScan(payload){
+  $("#err").textContent=""; $("#spin").style.display="inline"; $("#scan").disabled=true;
+  try{
+    const r = await fetch("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.detail||"scan failed");
+    lastHits = j.hits; sortKey=null;
+    renderGenes(j.meta);
+    const s=j.summary;
+    $("#summary").innerHTML =
+      `<div class="stat"><b>${s.n_ag}</b>AG acceptors scanned</div>
+       <div class="stat"><b>${s.n_repag}</b>REPAG (G-tract) sites</div>
+       <div class="stat"><b>${s.n_spliceable}</b>called spliceable</div>
+       <div class="stat" style="align-self:center;color:var(--muted)">threshold ${j.threshold} · min G-run ${j.min_run}</div>`;
+    $("#resultcard").style.display="";
+    render();
+  }catch(e){ $("#err").textContent = e.message; }
+  finally{ $("#spin").style.display="none"; $("#scan").disabled=false; }
+}
+
+$("#scan").onclick=()=>{
+  const base={maxent_threshold:+$("#thresh").value, min_run:+$("#minrun").value};
+  if(itype==="sequence"){
+    const v=$("#seq").value.trim();
+    if(!v){ $("#err").textContent="Enter a sequence."; return; }
+    doScan({...base, input_type:"sequence", value:v});
+  }else{
+    const v=$("#region").value.trim();
+    if(!v){ $("#err").textContent="Enter a region like chr14:22928126-22928211."; return; }
+    doScan({...base, input_type:"region", value:v, strand:$("#strand").value});
+  }
+};
+$("#ex").onclick=async()=>{
+  itype="sequence";
+  [...$("#seg").children].forEach(b=>b.classList.toggle("active", b.dataset.t==="sequence"));
+  $("#seqbox").style.display=""; $("#regbox").style.display="none"; $("#strandfld").style.display="none";
+  $("#seq").value="GTGAGTACCAGCTTTCTCCTCTGTCCCCACAGGGCACTTCCTCTTGGGTGGGGGAGTGCAGACT";
+  $("#thresh").value=3; $("#thval").textContent="3.0"; $("#minrun").value=3;
+  $("#scan").click();
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+fastapi>=0.100
+uvicorn>=0.23
+viennarna>=2.6
+requests>=2.28
